@@ -32,7 +32,7 @@ Btrfs Pool (subvolid=5, compress=zstd:3, squota, optional LUKS2)
 ├── @vol_skeleton       # RO empty template for ~/Downloads & ~/Scratch (0700, user UID:GID)
 ├── @vol_current        # RW bind-mounted to ~/Downloads & ~/Scratch (rotates on Normal boot, kept on Restore)
 ├── @vol_prev           # RO 1-boot safety net of previous @vol_current
-└── @rasa_meta          # config.toml, boot.env, rasa-spec/ (Git), and manifests/*.json
+└── @rasa_meta          # config.toml, remote.json, boot.env, rasa-spec/ (Git), and manifests/*.json
 ```
 
 ---
@@ -42,18 +42,21 @@ Btrfs Pool (subvolid=5, compress=zstd:3, squota, optional LUKS2)
 | Command                     | Description                                                                                                                                                                              |
 | :-------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `rasa status`               | Shows booted commit, current `HEAD`, boot mode (`Normal`/`Restore`), and summary diff in `@temp_active/upper`.                                                                           |
-| `rasa tx <cmd \| shell>`    | Runs an isolated transactional update/command on a virgin clone of `HEAD` (auto-aborts on non-zero exit).                                                                                |
-| `rasa add <pkg...>`         | Appends package(s) to `rasa-spec/packages/` and runs `rasa tx xbps-install -Sy <pkg...>`.                                                                                                |
-| `rasa promote`              | Interactively extracts added/removed packages, `/etc` & `/usr/local` edits/deletions, and `runsvdir` changes from `@temp_active` into `rasa-spec/` and commits them cleanly onto `HEAD`. |
-| `rasa rebase [--profile P]` | Rebuilds a 100% pristine commit from scratch using `rasa-spec/`, preserving `/etc/shadow` and fixed `UID`/`GID`s.                                                                        |
-| `rasa audit`                | Cross-checks `xbps-pkgdb -a` and `rasa-spec/overlay/` against the `ro` core to detect drift or orphaned files.                                                                           |
-| `rasa list`                 | Lists local commits, exclusive size, date, message, and state (booted / default / pinned / synced).                                                                                      |
-| `rasa rollback <id>`        | Sets `<id>` as the default entry in `limine.conf` (optional `--snapshot-home`).                                                                                                          |
-| `rasa gc --keep <N>`        | Prunes old commits and ESP artifacts while protecting pinned, booted, default, and last remote-synced commits.                                                                           |
-| `rasa restore-volatile`     | Inspects or recovers files from `@vol_prev` back into `~/Downloads` (preserving `UID:GID`).                                                                                              |
-| `rasa snapshot-home`        | Creates an instant read-only snapshot of `@home`.                                                                                                                                        |
-| `rasa push [id]`            | Streams client-side encrypted (`zstd` + `age`) full/incremental commits to remote storage via `btrfs send`.                                                                              |
-| `rasa pull <id>`            | Downloads commit chain, verifies SHA-256, decrypts, applies `btrfs receive`, updates ESP, and registers in Limine with local UUIDs.                                                      |
+| `rasa tx [--rebuild-initramfs] [-m <msg>] <cmd \| shell>` | Runs an isolated transactional update/command on a virgin clone of `HEAD` (auto-aborts on non-zero exit).                                                               |
+| `rasa add <pkg...>`                                      | Appends package(s) to `rasa-spec/packages/custom.list` and runs `rasa tx xbps-install -Sy <pkg...>`.                                                                     |
+| `rasa promote`                                           | Interactively extracts added/removed packages, `/etc` & `/usr/local` edits/deletions, and `runsvdir` changes from `@temp_active` into `rasa-spec/` and commits them cleanly onto `HEAD`. |
+| `rasa rebase [--profile P]`                              | Rebuilds a 100% pristine commit from scratch using `rasa-spec/`, migrating `/etc/passwd`, `/etc/group`, and `/etc/shadow` from `@core_commit-HEAD` and applying fixed `UID`/`GID`s.      |
+| `rasa audit`                                             | Cross-checks `xbps-pkgdb -a` and `rasa-spec/overlay/` against the `ro` core to detect drift or orphaned files.                                                           |
+| `rasa doctor [--scrub]`                                  | Verifies system health, Btrfs `squota` limits, subvolume layout, ESP integrity, and optionally runs `btrfs scrub`.                                                       |
+| `rasa list`                                              | Lists local commits, exclusive size, date, message, and state (booted / default / pinned / synced).                                                                      |
+| `rasa rollback <id>`                                     | Sets `<id>` as the default entry in `limine.conf` (optional `--snapshot-home`).                                                                                          |
+| `rasa pin <id>` / `unpin`                                | Marks or unmarks a commit as pinned so `rasa gc` never prunes it.                                                                                                        |
+| `rasa gc --keep <N>`                                     | Prunes old commits and ESP artifacts while protecting pinned, booted, default, and last remote-synced commits.                                                           |
+| `rasa restore-volatile`                                  | Inspects or recovers files from `@vol_prev` back into `~/Downloads` (preserving `UID:GID`).                                                                              |
+| `rasa snapshot-home [name]`                              | Creates an instant read-only snapshot of `@home`.                                                                                                                        |
+| `rasa remote-init <remote> <age_pubkey> <age_identity>`  | Configures the `rclone` remote, `age` public key, and `age` identity key path in `@rasa_meta/remote.json`.                                                               |
+| `rasa push [id]`             | Streams client-side encrypted (`zstd` + `age`) full/incremental commits to remote storage via `btrfs send` (uses `/root/.config/rclone/rclone.conf` when run as `root`, or `RCLONE_CONFIG`). |
+| `rasa pull <id>`             | Downloads commit chain, verifies SHA-256, decrypts, applies `btrfs receive`, updates ESP, and registers in Limine with local UUIDs (carries over `/etc/passwd`, `/etc/group`, `/etc/shadow` from `@core_commit-*` unless rebased locally). |
 
 ---
 
@@ -98,7 +101,7 @@ Rasa optimizes for **zero drift, native Void speed, and clean operational bounda
 - **Larger ESP (2–4 GB):** Because FAT32 does not support hardlinks, each commit keeps its own versioned `vmlinuz` and `--no-hostonly` `initramfs` (~50–80 MB per commit).
 - **OverlayFS (`redirect_dir=off`):** Required for clean promotion and predictable `upperdir` semantics; direct `rename(2)` syscalls on directories from the read-only `lowerdir` return `EXDEV` (handled transparently by standard tools like `mv`).
 
-For the full technical specification, `dracut` (`90rasa`) boot sequence, isolation rules, and implementation roadmap, see **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
+For the full technical specification, `dracut` (`90rasa`) boot sequence, isolation rules, and implementation roadmap, see **[ARCHITECTURE.md](./ARCHITECTURE.md)**. For step-by-step real hardware installation instructions, see **[INSTALL.md](./INSTALL.md)**.
 
 ---
 
