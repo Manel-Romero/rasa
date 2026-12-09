@@ -1,0 +1,19 @@
+#!/bin/sh
+exec 2>&1
+
+KEY_DIR="/var/lib/ssh-host-keys"
+mkdir -p "$KEY_DIR"
+chmod 0700 "$KEY_DIR"
+
+for ktype in rsa ecdsa ed25519; do
+    kfile="${KEY_DIR}/ssh_host_${ktype}_key"
+    if [ ! -f "$kfile" ]; then
+        if ! ssh-keygen -t "$ktype" -N "" -f "$kfile" >/dev/null; then
+            echo "sshd: failed to generate $ktype host key" >&2
+            exit 1
+        fi
+    fi
+done
+
+[ -r conf ] && . ./conf
+exec /usr/bin/sshd -D $OPTS

@@ -1,0 +1,14 @@
+base-system
+btrfs-progs
+cryptsetup
+dracut
+limine
+openssh
+zstd
+age
+rclone
+iwd
+bluez
+alsa-utils
+chrony
+opendoas

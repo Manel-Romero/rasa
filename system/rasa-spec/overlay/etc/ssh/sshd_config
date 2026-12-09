@@ -1,0 +1,12 @@
+# Rasa OS sshd configuration
+# Host keys are persisted in @state/ssh-host-keys -> /var/lib/ssh-host-keys
+HostKey /var/lib/ssh-host-keys/ssh_host_rsa_key
+HostKey /var/lib/ssh-host-keys/ssh_host_ecdsa_key
+HostKey /var/lib/ssh-host-keys/ssh_host_ed25519_key
+
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PrintMotd no
+Subsystem sftp /usr/libexec/sftp-server
