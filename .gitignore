@@ -1,0 +1,20 @@
+# QEMU lab ISOs and disks
+void-base.iso
+*.qcow2
+*.img
+*.fd
+*.log
+*.pid
+*.sock
+
+# Temporarily extracted files for serial boot
+lab/iso-boot/
+lab/disks/
+lab/ovmf/
+lab/xbps-cache/
+lab/remote/
+lab/age.key
+lab/rename_test
+lab/__pycache__/
+*.pyc
+rasa/target/
