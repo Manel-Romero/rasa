@@ -378,7 +378,10 @@ pub fn regenerate_limine_conf(ctx: &RasaContext, default_commit: &str) -> Result
     };
     let primary_extra = collect_extra_cmdline(&ctx.cfg.pool_mnt.join(format!("@core_{}", primary)));
 
-    let mut conf = String::from("timeout: 3\ndefault_entry: 1\n\n");
+    let limine_conf = ctx.cfg.efi_mnt.join("limine/limine.conf");
+    let preserved_theme = read_limine_theme_lines(&limine_conf);
+
+    let mut conf = format!("timeout: 3\ndefault_entry: 1\n{}\n", preserved_theme);
     conf.push_str(&format!(
         "/Rasa Linux ({} - Normal)\n\
          \x20   protocol: linux\n\
@@ -412,9 +415,34 @@ pub fn regenerate_limine_conf(ctx: &RasaContext, default_commit: &str) -> Result
         }
     }
 
-    let limine_conf = ctx.cfg.efi_mnt.join("limine/limine.conf");
     write_atomic_with_dir_fsync(&limine_conf, conf.as_bytes())?;
     Ok(())
+}
+
+/// Preserves top-level Limine wallpaper/backdrop directives across `limine.conf` regenerations.
+fn read_limine_theme_lines(limine_conf: &Path) -> String {
+    let Ok(content) = fs::read_to_string(limine_conf) else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('/') {
+            break;
+        }
+        if trimmed.starts_with("wallpaper:")
+            || trimmed.starts_with("wallpaper_style:")
+            || trimmed.starts_with("backdrop:")
+            || trimmed.starts_with("term_background:")
+            || trimmed.starts_with("term_foreground:")
+            || trimmed.starts_with("term_palette:")
+            || trimmed.starts_with("term_palette_bright:")
+        {
+            out.push_str(trimmed);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 fn extract_rasa_commit_from_line(trimmed: &str) -> Option<String> {
